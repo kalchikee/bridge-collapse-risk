@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>US Bridge Collapse Risk Dashboard</title>
+  <meta name="description" content="Interactive dashboard showing structural risk scores for 617,000+ US bridges based on FHWA National Bridge Inventory data.">
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Leaflet MarkerCluster -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+  <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+  <!-- PapaParse CSV -->
+  <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
+  <!-- D3 -->
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+
+  <link rel="stylesheet" href="web/css/style.css">
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="header-title">
+      <div class="header-icon">&#9888;</div>
+      <div>
+        <h1>US Bridge Collapse Risk</h1>
+        <p class="subtitle">National Bridge Inventory &middot; FHWA 2023 &middot; 617,597 Bridges Analyzed</p>
+      </div>
+    </div>
+    <nav class="header-nav">
+      <button class="nav-btn active" data-panel="map">Map</button>
+      <button class="nav-btn" data-panel="rankings">Rankings</button>
+      <button class="nav-btn" data-panel="search">Find Bridges</button>
+      <button class="nav-btn" data-panel="about">Methodology</button>
+    </nav>
+  </div>
+</header>
+
+<!-- ── STAT BANNER ─────────────────────────────────────────────────────── -->
+<div class="stat-banner">
+  <div class="stat-card">
+    <div class="stat-number" id="stat-total">617,597</div>
+    <div class="stat-label">Total Bridges</div>
+  </div>
+  <div class="stat-card critical">
+    <div class="stat-number" id="stat-critical">30,921</div>
+    <div class="stat-label">Critical Risk</div>
+  </div>
+  <div class="stat-card high">
+    <div class="stat-number" id="stat-high">61,736</div>
+    <div class="stat-label">High Risk</div>
+  </div>
+  <div class="stat-card poor">
+    <div class="stat-number" id="stat-poor">—</div>
+    <div class="stat-label">Poor Condition</div>
+  </div>
+  <div class="stat-card">
+    <div class="stat-number" id="stat-adt">—</div>
+    <div class="stat-label">Daily Crossings on Poor Bridges</div>
+  </div>
+</div>
+
+<!-- ── MAIN CONTENT ────────────────────────────────────────────────────── -->
+<main>
+
+  <!-- MAP PANEL -->
+  <section id="panel-map" class="panel active">
+    <div class="map-layout">
+      <div class="map-sidebar">
+        <div class="sidebar-section">
+          <h3>Risk Tier Filter</h3>
+          <div class="legend">
+            <label class="legend-item">
+              <input type="checkbox" id="chk-critical" checked>
+              <span class="dot" style="background:#d32f2f"></span>
+              Critical <small id="cnt-critical"></small>
+            </label>
+            <label class="legend-item">
+              <input type="checkbox" id="chk-high" checked>
+              <span class="dot" style="background:#f57c00"></span>
+              High <small id="cnt-high"></small>
+            </label>
+            <label class="legend-item">
+              <input type="checkbox" id="chk-elevated">
+              <span class="dot" style="background:#fbc02d"></span>
+              Elevated <small id="cnt-elevated"></small>
+            </label>
+          </div>
+        </div>
+        <div class="sidebar-section">
+          <h3>State Filter</h3>
+          <select id="state-filter">
+            <option value="">All States</option>
+          </select>
+        </div>
+        <div class="sidebar-section">
+          <h3>Basemap</h3>
+          <select id="basemap-select">
+            <option value="carto-dark">Dark (default)</option>
+            <option value="carto-light">Light</option>
+            <option value="osm">OpenStreetMap</option>
+          </select>
+        </div>
+        <div class="sidebar-section">
+          <div id="load-status" class="load-status">
+            <div class="spinner"></div>
+            <span id="load-msg">Loading bridge data...</span>
+          </div>
+        </div>
+        <div class="sidebar-section" id="bridge-detail" style="display:none">
+          <h3>Selected Bridge</h3>
+          <div id="detail-content"></div>
+        </div>
+      </div>
+      <div id="map"></div>
+    </div>
+  </section>
+
+  <!-- RANKINGS PANEL -->
+  <section id="panel-rankings" class="panel">
+    <div class="rankings-layout">
+      <div class="rankings-controls">
+        <h2>State &amp; County Rankings</h2>
+        <div class="control-row">
+          <label>Rank By:
+            <select id="rank-metric">
+              <option value="poor_bridges">Poor Condition Bridges</option>
+              <option value="pct_poor">% Poor Condition</option>
+              <option value="critical_bridges">Critical Risk Bridges</option>
+              <option value="mean_risk">Mean Risk Score</option>
+            </select>
+          </label>
+          <label>View:
+            <select id="rank-view">
+              <option value="state">States</option>
+              <option value="county">Top 50 Counties</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div id="rankings-chart"></div>
+    </div>
+  </section>
+
+  <!-- SEARCH PANEL -->
+  <section id="panel-search" class="panel">
+    <div class="search-layout">
+      <h2>Find Bridges Near You</h2>
+      <div class="search-controls">
+        <input type="text" id="search-input" placeholder="Enter city, state or ZIP code (e.g. Pittsburgh PA)">
+        <select id="search-radius">
+          <option value="10">10 km radius</option>
+          <option value="25" selected>25 km radius</option>
+          <option value="50">50 km radius</option>
+          <option value="100">100 km radius</option>
+        </select>
+        <button id="search-btn">Search</button>
+      </div>
+      <div id="search-status"></div>
+      <div id="search-results"></div>
+    </div>
+  </section>
+
+  <!-- ABOUT PANEL -->
+  <section id="panel-about" class="panel">
+    <div class="about-layout">
+      <h2>Methodology</h2>
+      <div class="about-content">
+        <h3>Data Source</h3>
+        <p>This dashboard uses the <strong>2023 National Bridge Inventory (NBI)</strong> published annually by the Federal Highway Administration (FHWA). The NBI contains inspection records for all 617,597 highway bridges in the United States, including condition ratings, traffic volumes, and structural assessments.</p>
+
+        <h3>Composite Risk Score</h3>
+        <p>Each bridge receives a 0&ndash;1 composite risk score based on five weighted factors:</p>
+        <table class="method-table">
+          <thead><tr><th>Factor</th><th>Weight</th><th>Calculation</th></tr></thead>
+          <tbody>
+            <tr><td>Structural Condition</td><td>40%</td><td>Inverse of the lowest FHWA condition rating among deck, superstructure, and substructure (0&ndash;9 scale; higher score = worse condition)</td></tr>
+            <tr><td>Traffic Exposure</td><td>20%</td><td>Normalized Average Daily Traffic (ADT); bridges with higher traffic volumes have greater societal impact if they fail</td></tr>
+            <tr><td>Age Factor</td><td>15%</td><td>Normalized bridge age; older bridges are more likely to have material degradation and outdated design standards</td></tr>
+            <tr><td>Detour Impact</td><td>10%</td><td>Normalized detour length; longer detours represent greater community disruption if the bridge closes</td></tr>
+            <tr><td>Scour Vulnerability</td><td>15%</td><td>FHWA scour criticality rating; bridges rated scour-critical receive maximum hazard exposure score</td></tr>
+          </tbody>
+        </table>
+
+        <h3>Risk Tiers</h3>
+        <table class="method-table">
+          <thead><tr><th>Tier</th><th>Percentile</th><th>Description</th></tr></thead>
+          <tbody>
+            <tr><td><span class="badge critical">Critical</span></td><td>Top 5%</td><td>Highest combined risk; typically poor structural condition plus high traffic or scour exposure</td></tr>
+            <tr><td><span class="badge high">High</span></td><td>85&ndash;95th</td><td>Significant structural concerns or multiple elevated risk factors</td></tr>
+            <tr><td><span class="badge elevated">Elevated</span></td><td>70&ndash;85th</td><td>Above-average risk; monitoring warranted</td></tr>
+            <tr><td><span class="badge moderate">Moderate</span></td><td>40&ndash;70th</td><td>Average condition; typical maintenance schedule applies</td></tr>
+            <tr><td><span class="badge low">Low</span></td><td>Bottom 40%</td><td>Good structural condition; low risk factors</td></tr>
+          </tbody>
+        </table>
+
+        <h3>Important Caveats</h3>
+        <ul>
+          <li>This risk score is a <strong>portfolio-level screening tool</strong>, not a structural engineering assessment. It uses publicly available inspection data, not field inspections.</li>
+          <li>A "poor condition" bridge (FHWA rating &le; 4) is not necessarily unsafe to cross &mdash; FHWA and state DOTs post weight restrictions or close bridges when they present immediate hazards.</li>
+          <li>The FHWA Structurally Deficient (SD) designation has been retired since 2018; this analysis uses raw condition ratings instead.</li>
+          <li>County-level hazard data (scour) is a proxy; bridge-level flood and seismic exposure vary significantly within counties.</li>
+        </ul>
+
+        <h3>Source Code</h3>
+        <p>All data processing code and the full NBI dataset pipeline are available in the <a href="https://github.com/kalchikee/bridge-collapse-risk" target="_blank">GitHub repository</a>. The processing notebook downloads the complete NBI, calculates risk scores, and generates all map layers.</p>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="footer-inner">
+    <span>Data: FHWA National Bridge Inventory 2023</span>
+    <span>&middot;</span>
+    <span>617,597 bridges &middot; 50 states + territories</span>
+    <span>&middot;</span>
+    <a href="https://www.fhwa.dot.gov/bridge/nbi/" target="_blank">FHWA NBI</a>
+  </div>
+</footer>
+
+<script src="web/js/app.js"></script>
+</body>
+</html>
